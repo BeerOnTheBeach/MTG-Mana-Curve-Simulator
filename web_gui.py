@@ -45,7 +45,7 @@ class WebGUI:
             return f"❌ Error loading deck: {e}", None
 
     def load_pasted_deck(self, deck_name: str, decklist_text: str):
-        """Load deck from pasted text."""
+        """Load deck from pasted text with progress feedback."""
         if not deck_name or not deck_name.strip():
             return "❌ Please enter a deck name.", None
 
@@ -53,17 +53,47 @@ class WebGUI:
             return "❌ Please paste a valid decklist.", None
 
         try:
-            temp_file = f"inputs/temp_{deck_name}"
-            with open(temp_file, "w", encoding="utf-8") as f:
+            # Clean deck name (remove any special characters)
+            deck_name = deck_name.strip().replace(" ", "_")
+
+            # Check if already cached
+            cached_deck = self.deck_loader.load_from_cache(deck_name)
+            if cached_deck is not None:
+                self.current_deck = cached_deck
+                info = self.get_deck_info()
+                return f"✅ Loaded from cache: {deck_name}\n\n{info}", deck_name
+
+            # Not cached - need to fetch from Scryfall
+            # Parse the decklist first to count cards
+            lines = [line.strip() for line in decklist_text.split('\n') if line.strip()]
+            card_count = len([l for l in lines if l and not l.startswith('#')])
+
+            initial_message = f"⏳ Loading deck: {deck_name}\n"
+            initial_message += f"📝 Found {card_count} unique cards\n"
+            initial_message += f"🌐 Fetching data from Scryfall API...\n"
+            initial_message += f"⚠️ This may take 30-60 seconds for uncached decks\n\n"
+            initial_message += "Please wait..."
+
+            # Save directly with user's chosen name (no temp_ prefix)
+            input_file = f"inputs/{deck_name}"
+            with open(input_file, "w", encoding="utf-8") as f:
                 f.write(decklist_text)
 
-            self.current_deck = self.deck_loader.load_deck_from_file(f"temp_{deck_name}")
-            os.remove(temp_file)
+            # This will take time - show initial feedback
+            yield initial_message, None
+
+            # Load and fetch from Scryfall
+            self.current_deck = self.deck_loader.load_deck_from_file(deck_name)
+
+            # Clean up input file after loading (deck is now cached in decks/)
+            os.remove(input_file)
 
             info = self.get_deck_info()
-            return f"✅ Loaded and cached deck: {deck_name}\n\n{info}", deck_name
+            return f"✅ Successfully loaded and cached: {deck_name}\n\n{info}", deck_name
+
         except Exception as e:
-            return f"❌ Error loading deck: {e}", None
+            import traceback
+            return f"❌ Error loading deck: {e}\n\n{traceback.format_exc()}", None
 
     def get_deck_info(self) -> str:
         """Get formatted deck information."""
@@ -198,11 +228,12 @@ class WebGUI:
             output_file = os.path.join(self.output_dir, f"{self.current_deck.name}_mana-curve.png")
             fig.savefig(output_file, dpi=300, bbox_inches='tight')
 
-            return f"✅ Simulation complete! Ran {num_sims:,} games.\n💾 Saved to: {output_file}\n\n{filter_info}", fig, stats, filter_info
+            status_msg = f"✅ Simulation complete! Ran {num_sims:,} games.\n💾 Saved to: {output_file}\n\n{filter_info}"
+            return status_msg, fig, stats, filter_info, output_file
 
         except Exception as e:
             import traceback
-            return f"❌ Simulation error: {e}\n{traceback.format_exc()}", None, None, None
+            return f"❌ Simulation error: {e}\n{traceback.format_exc()}", None, None, None, None
 
     def get_filter_info(self, include_basic_lands, include_tapped_lands,
                        include_mana_rocks, include_mana_creatures,
@@ -223,7 +254,7 @@ class WebGUI:
 
     def create_comparison_graphs(self, results, show_quantiles, show_percentiles, show_distribution):
         """Create side-by-side comparison of different graph types."""
-        fig, axes = plt.subplots(1, 3, figsize=(18, 5))
+        fig, axes = plt.subplots(1, 3, figsize=(24, 7))
 
         # Graph 1: Standard line plot
         self._plot_standard(axes[0], results, show_quantiles, show_percentiles, show_distribution)
@@ -242,7 +273,7 @@ class WebGUI:
 
     def create_histogram_graph(self, results):
         """Create histogram showing mana distribution for multiple turns."""
-        fig, axes = plt.subplots(2, 3, figsize=(15, 10))
+        fig, axes = plt.subplots(2, 3, figsize=(20, 12))
         axes = axes.flatten()
 
         key_turns = [3, 4, 5, 6, 7, 8]
@@ -257,7 +288,7 @@ class WebGUI:
 
     def create_cumulative_graph(self, results):
         """Create cumulative distribution graph."""
-        fig, ax = plt.subplots(figsize=(12, 7))
+        fig, ax = plt.subplots(figsize=(16, 9))
         self._plot_cumulative_single(ax, results, detailed=True)
         ax.set_title(f"Cumulative Mana Distribution - {self.current_deck.name}", fontsize=14, fontweight='bold')
         plt.tight_layout()
@@ -351,7 +382,7 @@ class WebGUI:
 
     def create_graph(self, results, show_quantiles, show_percentiles, show_distribution):
         """Create standard mana curve graph."""
-        fig, ax = plt.subplots(figsize=(10, 6))
+        fig, ax = plt.subplots(figsize=(14, 8))
         self._plot_standard(ax, results, show_quantiles, show_percentiles, show_distribution)
         ax.set_title(f"Mana Availability - {self.current_deck.name}", fontsize=14, fontweight='bold')
         plt.tight_layout()
@@ -406,6 +437,14 @@ class WebGUI:
                     current_deck_display = gr.Textbox(label="Currently Loaded Deck", value="None", interactive=False)
 
                 with gr.Tab("🎲 Run Simulation"):
+                    # Show currently loaded deck at top
+                    current_deck_sim = gr.Textbox(
+                        label="📦 Currently Loaded Deck",
+                        value="None - Please load a deck first",
+                        interactive=False,
+                        lines=1
+                    )
+
                     with gr.Row():
                         with gr.Column():
                             gr.Markdown("### Simulation Parameters")
@@ -441,13 +480,36 @@ class WebGUI:
                         with gr.Column():
                             sim_status = gr.Textbox(label="Status", lines=3, interactive=False)
                             filter_info = gr.Textbox(label="Filter Info", lines=3, interactive=False)
-                            graph_output = gr.Plot(label="Mana Curve")
+                            graph_output = gr.Plot(label="Mana Curve (Interactive)", show_label=True)
+
+                            gr.Markdown("### 📥 High-Resolution Export")
+                            gr.Markdown("*Click image below to open in fullscreen*")
+                            graph_image = gr.Image(label="High-Res Graph (Click to Enlarge)", show_label=True, type="filepath")
 
                     stats_output = gr.Textbox(label="Detailed Statistics", lines=20, interactive=False)
 
-            load_cached_btn.click(fn=self.load_cached_deck, inputs=[cached_dropdown], outputs=[deck_info_output, current_deck_display])
-            load_pasted_btn.click(fn=self.load_pasted_deck, inputs=[deck_name_input, decklist_input], outputs=[deck_info_output, current_deck_display]).then(
-                fn=lambda: gr.Dropdown(choices=self.get_cached_decks()), outputs=[cached_dropdown])
+            load_cached_btn.click(
+                fn=self.load_cached_deck,
+                inputs=[cached_dropdown],
+                outputs=[deck_info_output, current_deck_display]
+            ).then(
+                fn=lambda x: x,  # Copy the deck name to simulation tab
+                inputs=[current_deck_display],
+                outputs=[current_deck_sim]
+            )
+
+            load_pasted_btn.click(
+                fn=self.load_pasted_deck,
+                inputs=[deck_name_input, decklist_input],
+                outputs=[deck_info_output, current_deck_display]
+            ).then(
+                fn=lambda: gr.Dropdown(choices=self.get_cached_decks()),
+                outputs=[cached_dropdown]
+            ).then(
+                fn=lambda x: x,  # Copy the deck name to simulation tab
+                inputs=[current_deck_display],
+                outputs=[current_deck_sim]
+            )
             run_sim_btn.click(
                 fn=self.run_simulation_with_progress,
                 inputs=[
@@ -457,7 +519,7 @@ class WebGUI:
                     include_mana_creatures, include_ramp_spells, include_card_draw,
                     graph_type_radio
                 ],
-                outputs=[sim_status, graph_output, stats_output, filter_info]
+                outputs=[sim_status, graph_output, stats_output, filter_info, graph_image]
             )
 
         return app

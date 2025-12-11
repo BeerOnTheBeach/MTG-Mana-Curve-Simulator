@@ -136,6 +136,23 @@ class GameState:
         return [card for card in self.battlefield if card.is_land()]
 
     def get_mana_available(self) -> int:
-        """Get currently available mana."""
+        """Get currently available mana (floating mana pool)."""
         return int(self.available_mana)
+
+    def get_total_mana_production(self) -> int:
+        """Get total mana production capacity from all permanents.
+
+        This represents the maximum mana you can produce this turn,
+        regardless of how much you've already spent.
+        """
+        total = 0
+        for permanent in self.battlefield:
+            # Skip if it entered this turn and has summoning sickness/enters tapped
+            if permanent in self.entered_this_turn and permanent.enters_tapped():
+                continue
+
+            # Add mana production from this permanent
+            total += permanent.produces_mana(self.current_turn)
+
+        return int(total)
 

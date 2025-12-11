@@ -12,13 +12,13 @@ class ManaSimulator:
         self.deck = deck
 
     def simulate_game(self, max_turn: int = 10) -> Dict[int, int]:
-        """Simulate a single game and track mana available each turn.
+        """Simulate a single game and track maximum mana production each turn.
 
         Args:
             max_turn: Maximum number of turns to simulate
 
         Returns:
-            Dictionary mapping turn number to mana available
+            Dictionary mapping turn number to maximum mana production capacity
         """
         # Create flat list of cards (with duplicates for qty)
         deck_list = self.deck.get_all_cards_flat()
@@ -39,11 +39,13 @@ class ManaSimulator:
                 lands_in_hand.sort(key=lambda l: l.enters_tapped())
                 game.play_land(lands_in_hand[0])
 
-            # Now use available mana to play ramp/rocks/creatures
+            # Use available mana to play ramp/rocks/creatures
             self.play_mana_acceleration(game)
 
-            # Record mana available at end of turn (after casting)
-            mana_by_turn[turn] = game.get_mana_available()
+            # Record total mana production capacity at END of turn
+            # This includes all permanents on battlefield that can produce mana
+            # Even if we spent mana this turn, this shows our maximum capacity
+            mana_by_turn[turn] = game.get_total_mana_production()
 
         return mana_by_turn
 

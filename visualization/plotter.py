@@ -67,6 +67,9 @@ class ManaPlotter:
 
         # Force x-axis to show each turn number
         plt.xticks(turns)
+        # Force y-axis to show each integer mana value
+        max_mana = max(upper) + 1
+        plt.yticks(range(0, int(max_mana) + 1))
 
         # Save
         plt.savefig(output_file)

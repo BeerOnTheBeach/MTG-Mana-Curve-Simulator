@@ -14,10 +14,22 @@ Analyze your Magic: The Gathering deck's mana curve through **realistic Monte Ca
 ## What Makes This Special?
 
 **Realistic Gameplay Simulation:**
-- Turn 1: Forest → 1 mana
-- Turn 2: Forest, cast Sol Ring (costs 1) → 1 mana remaining
-- Turn 3: Forest, **Sol Ring produces 2** → **5 total mana!**
-- Turn 4: Cast Cultivate (costs 3), **fetches 2 lands from library** → Acceleration!
+
+The simulator tracks your **maximum mana production capacity** each turn - the total mana you CAN produce, not what's left after spending.
+
+**Example:**
+- Turn 1: Forest, cast Sol Ring → **3 mana** (1 land + Sol Ring taps immediately - no summoning sickness!)
+- Turn 2: Forest → **5 mana** (2 lands + Sol Ring)
+- Turn 3: Forest → **7 mana** (3 lands + Sol Ring)
+- Turn 4: Forest, cast Cultivate (costs 3), fetch 2 lands → **8 mana** (4 untapped lands + Sol Ring + 2 fetched lands enter tapped)
+
+The curve shows your **spending power** each turn, even if you use some mana to cast rocks or ramp.
+
+**Key mechanics:**
+- ✅ Artifacts (mana rocks) can tap immediately - no summoning sickness
+- ✅ Creatures have summoning sickness (unless haste)
+- ✅ Lands enter untapped (unless specified)
+- ✅ Ramp spells fetch lands that enter tapped the turn they're played
 
 Unlike simple land counters, this simulator actually:
 - ✅ Pays mana costs for artifacts and creatures
@@ -59,11 +71,18 @@ docker-compose down
 ### Web GUI (Recommended)
 
 1. **Load a deck** - Select cached deck or paste new decklist
+   - Cached decks load instantly
+   - New decks show progress while fetching from Scryfall (30-60 seconds)
 2. **Configure simulation** - Set number of runs (100-50,000)
 3. **Choose graph type** - Standard, Histogram, Cumulative, or Side-by-side
 4. **Filter card types** - Test scenarios (without rocks, land-only, etc.)
 5. **Run simulation** - See realistic mana progression
-6. **Analyze results** - View statistics and probability analysis
+6. **View results**:
+   - Interactive plot for quick viewing
+   - High-resolution image (click to open fullscreen)
+   - Detailed statistics and probability analysis
+
+Current deck is displayed in both tabs for easy reference.
 
 ### Deck Format (Moxfield Export)
 
