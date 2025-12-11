@@ -126,25 +126,36 @@ docker-compose up -d --build
 # 3. Access at http://your-server:7860
 ```
 
-### Configure Nginx Reverse Proxy (Plesk)
+### Configure Apache Reverse Proxy (Plesk)
 
-In Plesk → Domain → Apache & nginx Settings → Additional nginx directives:
+**Step 1: Enable Apache modules (SSH):**
+```bash
+sudo a2enmod proxy proxy_http proxy_wstunnel rewrite
+sudo systemctl restart apache2
+```
 
-```nginx
-location / {
-    proxy_pass http://localhost:7860;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_read_timeout 86400;
-}
+**Step 2: Configure in Plesk**
+
+In Plesk → Domain → Apache & nginx Settings → Additional directives for HTTP and HTTPS:
+
+```apache
+ProxyPreserveHost On
+ProxyRequests Off
+
+# Websocket support (important for Gradio)
+RewriteEngine On
+RewriteCond %{HTTP:Connection} Upgrade [NC]
+RewriteCond %{HTTP:Upgrade} websocket [NC]
+RewriteRule /(.*) ws://127.0.0.1:7860/$1 [P,L]
+
+# Standard HTTP proxying
+ProxyPass / http://127.0.0.1:7860/
+ProxyPassReverse / http://127.0.0.1:7860/
 ```
 
 Enable SSL → Apply → Access at `https://yourdomain.com`
+
+*Note: Add the same directives to both HTTP and HTTPS sections*
 
 ### Environment Variables
 
