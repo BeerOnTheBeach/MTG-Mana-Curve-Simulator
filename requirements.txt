@@ -1,0 +1,4 @@
+scrython
+matplotlib
+numpy
+gradio
