@@ -184,14 +184,129 @@ Configure in `docker-compose.yml`:
 
 ## Supported Card Types
 
-- ✅ Basic & untapped lands (Forest, Command Tower)
-- ✅ Tapped lands (enters tapped detection)
-- ✅ Mana rocks (Sol Ring, Arcane Signet, Talismans)
-- ✅ Mana creatures (Llanowar Elves, Birds of Paradise)
-- ✅ Ramp spells (Cultivate, Nature's Lore, Kodama's Reach)
-- ✅ Card draw spells (detected but not simulated yet)
+✅ **Fully Simulated:**
+- Basic & untapped lands (Forest, Command Tower)
+- **Conditional lands** (Sunken Hollow, Choked Estuary - checks battlefield for required land types)
+- Tapped lands (always enters tapped)
+- Mana rocks (Sol Ring, Arcane Signet, Talismans)
+- Mana creatures (Llanowar Elves, Birds of Paradise)
+- Ramp spells (Cultivate, Nature's Lore, Kodama's Reach)
+- **Multi-purpose spells** (Kamahl's Druidic Vow, Growth Spiral - ramp+draw combos)
+
+✅ **Detected But Not Simulated:**
+- Card draw spells (Rhystic Study, Harmonize, etc.)
+- Planeswalkers (too complex for simulation)
+
+### Examples of Cards We Handle:
+
+**Lands:**
+- Basic: Forest, Island, Swamp, Mountain, Plains
+- Untapped: Command Tower, Exotic Orchard
+- Conditional: Sunken Hollow, Smoldering Marsh, Choked Estuary
+- Tapped: Temple of Mystery, Guildgate cycle
+
+**Mana Rocks:**
+- Sol Ring (costs 1, produces 2)
+- Arcane Signet, Signets, Talismans
+- Chromatic Lantern, Coalition Relic
+- Worn Powerstone, Thran Dynamo
+
+**Mana Creatures:**
+- Llanowar Elves, Fyndhorn Elves, Elvish Mystic
+- Birds of Paradise
+- Noble Hierarch
+- Any creature with "{T}: Add [mana]"
+
+**Ramp Spells:**
+- Cultivate, Kodama's Reach (2 lands: 1 to battlefield, 1 to hand)
+- Nature's Lore, Three Visits (1 land to battlefield untapped)
+- Rampant Growth, Farseek (1 land to battlefield tapped)
+- Skyshroud Claim (2 Forests to battlefield untapped)
+
+**Multi-Purpose:**
+- Kamahl's Druidic Vow (ramp lands + creatures/planeswalkers)
+- Growth Spiral (draw + play extra land)
+- Uro, Titan of Nature's Wrath (draw + ramp + life)
+- Nissa, Vastwood Seer // Nissa, Sage Animist (search for land)
+
+### Cards We DON'T Simulate (Yet):
+
+❌ **Too Complex:**
+- Planeswalkers (loyalty abilities, survival, choices)
+- Modal spells with charm effects
+- Cascade, Storm, and other stack mechanics
+- X-cost spells (variable effects)
+
+❌ **Require Opponent Modeling:**
+- Rhystic Study, Mystic Remora (opponent-dependent draw)
+- Smothering Tithe (opponent-dependent treasures)
+- Opposition Agent (opponent-dependent effects)
+
+❌ **Not Implemented Yet:**
+- Treasure tokens / token generation
+- Land untap effects (Gaea's Cradle, Cabal Coffers)
+- Rituals (Dark Ritual, Seething Song)
+- Cost reduction (Emerald Medallion, Herald's Horn)
+- Mana doublers (Mana Reflection, Caged Sun)
 
 ## How It Works
+
+### Simulation Approach
+
+**What We Track:** Maximum mana production capacity each turn (not floating mana after spending)
+
+**Turn Structure:**
+1. **Untap** - All permanents untap and can produce mana
+2. **Draw** - Draw one card
+3. **Play land** - Play one land per turn (untapped lands prioritized)
+4. **Cast acceleration** - Intelligent AI casts ramp/rocks/dorks:
+   - **Ramp spells first** (Cultivate → fetch 2 lands)
+   - **Cheap mana rocks** (Sol Ring, Arcane Signet)
+   - **Mana creatures** (Llanowar Elves)
+   - **Expensive rocks** (if nothing else to cast)
+5. **Record total mana** - Count all permanents that can produce mana
+
+### What We Simulate
+
+✅ **Lands:**
+- Basic lands (always untapped)
+- Tapped lands (enters tapped, produce mana next turn)
+- Conditional lands (Sunken Hollow - checks if you control required types)
+
+✅ **Mana Rocks:**
+- No summoning sickness - produce mana immediately
+- Cost is paid from available mana
+- Example: Sol Ring costs 1, produces 2
+
+✅ **Mana Creatures:**
+- Have summoning sickness (unless haste)
+- Can't tap the turn they enter
+- Example: Llanowar Elves costs 1, produces 1 (starting next turn)
+
+✅ **Ramp Spells:**
+- Fetch lands from library to battlefield/hand
+- Example: Cultivate costs 3, fetches 1 land to battlefield + 1 to hand
+- Fetched lands produce mana immediately (unless they enter tapped)
+
+### What We Don't Simulate
+
+❌ **Card Draw:** Cards like Rhystic Study are detected but not simulated (would need complex opponent modeling)
+
+❌ **Planeswalkers:** Too complex - loyalty abilities, multiple activations, survival
+
+❌ **Color Requirements:** Assumes you can always pay mana costs (doesn't track colored mana)
+
+❌ **Opponent Interaction:** No removal, counterspells, or combat
+
+### Why This Approach?
+
+This gives you **realistic mana curves** for goldfishing (playing without interaction). Perfect for:
+- Testing if your deck can cast key spells on curve
+- Comparing different mana base configurations
+- Analyzing ramp package effectiveness
+- Understanding variance in your draws
+
+The simulation answers: **"What's my maximum mana production capacity on turn X?"**
 
 ### Intelligent Simulation AI
 
@@ -209,9 +324,11 @@ Each turn:
 Automatically detects:
 - Basic lands by name
 - Tapped lands from oracle text ("enters tapped")
+- Conditional lands ("enters tapped unless you control...")
 - Mana rocks from artifacts with "{T}: Add"
 - Ramp spells from "search your library for.*land"
 - Summoning sickness and haste
+- Mana production amounts (Sol Ring produces 2, etc.)
 
 ## Development
 
@@ -250,42 +367,5 @@ git pull && docker-compose up -d --build
 tar -czf backup-$(date +%Y%m%d).tar.gz decks/ outputs/
 ```
 
-## Examples
 
-**Test impact of mana rocks:**
-1. Load deck with rocks
-2. Run simulation → Note turn 5 average
-3. Uncheck "Mana Rocks" filter
-4. Run again → Compare averages
-
-**Compare acceleration methods:**
-1. All enabled → Full power
-2. Only "Ramp Spells" → See ramp impact
-3. Only "Mana Rocks" → See rocks impact
-4. Only "Basic Lands" → Baseline
-
-## Troubleshooting
-
-**Container won't start:**
-```bash
-docker-compose logs
-```
-
-**Can't access from web:**
-- Check container: `docker-compose ps`
-- Test locally: `curl http://localhost:7860`
-- Verify nginx config in Plesk
-
-**Simulation seems slow:**
-- Reduce number of simulations (1000 for testing)
-- Default 10,000 is good for accurate results
-
-## License
-
-MIT
-
----
-
-**Ready to analyze your decks!** 🃏📊
- 
 

@@ -64,6 +64,7 @@ class DeckLoader:
                 "colors": card.colors,
                 "type": card.type_line,
                 "oracle_text": card.oracle_text,
+                "scryfall_uri": card.scryfall_uri,
             }
 
         except Exception as e:

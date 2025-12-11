@@ -1,9 +1,9 @@
 """Card classification logic to determine card types and abilities."""
 import re
-from typing import Dict, Any
+from typing import Dict, Any, List
 from models.card import (
     Card, BasicLand, TappedLand, ManaRock, ManaCreature,
-    RampSpell, CardDrawSpell, GenericCard
+    RampSpell, CardDrawSpell, MultiPurposeSpell, GenericCard
 )
 
 
@@ -61,6 +61,7 @@ class CardClassifier:
         oracle_text_raw = card_data.get("oracle_text", "") or ""
         oracle_text = oracle_text_raw.lower()
         qty = card_data.get("qty", 1)
+        scryfall_uri = card_data.get("scryfall_uri", "")
 
         # Check if it's a land
         if "Land" in type_line:
@@ -77,7 +78,8 @@ class CardClassifier:
                 type_line=type_line,
                 oracle_text=oracle_text_raw,
                 qty=qty,
-                mana_amount=mana_amount
+                mana_amount=mana_amount,
+                scryfall_uri=scryfall_uri
             )
 
         # Check if it's a mana-producing creature
@@ -93,11 +95,34 @@ class CardClassifier:
                 oracle_text=oracle_text_raw,
                 qty=qty,
                 mana_amount=mana_amount,
-                has_haste=has_haste
+                has_haste=has_haste,
+                scryfall_uri=scryfall_uri
             )
 
-        # Check if it's a ramp spell
-        if cls._is_ramp_spell(oracle_text, type_line):
+        # Check if it has BOTH ramp and draw (multi-purpose)
+        is_ramp = cls._is_ramp_spell(oracle_text, type_line)
+        is_draw = cls._is_card_draw(oracle_text)
+
+        if is_ramp and is_draw:
+            lands_to_battlefield, lands_to_hand = cls._extract_ramp_details(oracle_text)
+            cards_drawn = cls._extract_cards_drawn(oracle_text)
+            return MultiPurposeSpell(
+                name=name,
+                mana_cost=mana_cost,
+                cmc=cmc,
+                colors=colors,
+                type_line=type_line,
+                oracle_text=oracle_text_raw,
+                qty=qty,
+                has_ramp=True,
+                has_draw=True,
+                lands_to_battlefield=lands_to_battlefield,
+                cards_drawn=cards_drawn,
+                scryfall_uri=scryfall_uri
+            )
+
+        # Check if it's a ramp spell (only ramp)
+        if is_ramp:
             lands_to_battlefield, lands_to_hand = cls._extract_ramp_details(oracle_text)
             return RampSpell(
                 name=name,
@@ -108,11 +133,12 @@ class CardClassifier:
                 oracle_text=oracle_text_raw,
                 qty=qty,
                 lands_to_battlefield=lands_to_battlefield,
-                lands_to_hand=lands_to_hand
+                lands_to_hand=lands_to_hand,
+                scryfall_uri=scryfall_uri
             )
 
-        # Check if it draws cards
-        if cls._is_card_draw(oracle_text):
+        # Check if it draws cards (only draw)
+        if is_draw:
             cards_drawn = cls._extract_cards_drawn(oracle_text)
             return CardDrawSpell(
                 name=name,
@@ -122,7 +148,8 @@ class CardClassifier:
                 type_line=type_line,
                 oracle_text=oracle_text_raw,
                 qty=qty,
-                cards_drawn=cards_drawn
+                cards_drawn=cards_drawn,
+                scryfall_uri=scryfall_uri
             )
 
         # Default: generic card
@@ -133,13 +160,15 @@ class CardClassifier:
             colors=colors,
             type_line=type_line,
             oracle_text=oracle_text_raw,
-            qty=qty
+            qty=qty,
+            scryfall_uri=scryfall_uri
         )
 
     @classmethod
     def _classify_land(cls, name: str, oracle_text: str, card_data: Dict[str, Any]) -> Card:
         """Classify a land card."""
         oracle_text_raw = card_data.get("oracle_text", "") or ""
+        scryfall_uri = card_data.get("scryfall_uri", "")
 
         # Check if it's a basic land
         if name in cls.BASIC_LANDS:
@@ -150,10 +179,28 @@ class CardClassifier:
                 colors=card_data.get("colors", []),
                 type_line=card_data.get("type", ""),
                 oracle_text=oracle_text_raw,
-                qty=card_data.get("qty", 1)
+                qty=card_data.get("qty", 1),
+                scryfall_uri=scryfall_uri
             )
 
-        # Check if it enters tapped
+        # Check for conditional lands (e.g., "enters tapped unless you control...")
+        if "enters" in oracle_text and "tapped unless" in oracle_text:
+            # Extract required land types
+            required_types = cls._extract_required_land_types(oracle_text)
+            from models.card import ConditionalLand
+            return ConditionalLand(
+                name=card_data["name"],
+                mana_cost=card_data.get("mana_cost", ""),
+                cmc=card_data.get("cmc", 0.0),
+                colors=card_data.get("colors", []),
+                type_line=card_data.get("type", ""),
+                oracle_text=oracle_text_raw,
+                qty=card_data.get("qty", 1),
+                required_types=required_types,
+                scryfall_uri=scryfall_uri
+            )
+
+        # Check if it enters tapped (always)
         is_tapped = any(keyword in oracle_text for keyword in cls.TAPPED_KEYWORDS)
 
         if is_tapped:
@@ -164,7 +211,8 @@ class CardClassifier:
                 colors=card_data.get("colors", []),
                 type_line=card_data.get("type", ""),
                 oracle_text=oracle_text_raw,
-                qty=card_data.get("qty", 1)
+                qty=card_data.get("qty", 1),
+                scryfall_uri=scryfall_uri
             )
         else:
             # Untapped non-basic land (e.g., Command Tower)
@@ -175,8 +223,30 @@ class CardClassifier:
                 colors=card_data.get("colors", []),
                 type_line=card_data.get("type", ""),
                 oracle_text=oracle_text_raw,
-                qty=card_data.get("qty", 1)
+                qty=card_data.get("qty", 1),
+                scryfall_uri=scryfall_uri
             )
+
+    @classmethod
+    def _extract_required_land_types(cls, oracle_text: str) -> List[str]:
+        """Extract required land types from conditional land text.
+
+        Examples:
+        - "unless you control an Island or a Swamp" → ["Island", "Swamp"]
+        - "unless you control two or more lands" → []
+        """
+        import re
+        required_types = []
+
+        # Pattern: "unless you control [a/an] [TYPE] or [a/an] [TYPE]"
+        land_types = ["Plains", "Island", "Swamp", "Mountain", "Forest"]
+
+        for land_type in land_types:
+            # Case insensitive search for land type names
+            if re.search(rf'\b{land_type}\b', oracle_text, re.IGNORECASE):
+                required_types.append(land_type)
+
+        return required_types
 
     @classmethod
     def _produces_mana(cls, oracle_text: str) -> bool:

@@ -9,8 +9,8 @@ from typing import Optional
 from models import Deck
 from services import DeckLoader
 from simulation import ManaSimulator
-from models.card import (BasicLand, TappedLand, ManaRock,
-                         ManaCreature, RampSpell, CardDrawSpell)
+from models.card import (BasicLand, TappedLand, ConditionalLand, ManaRock,
+                         ManaCreature, RampSpell, CardDrawSpell, MultiPurposeSpell)
 
 
 class WebGUI:
@@ -31,26 +31,36 @@ class WebGUI:
 
     def load_cached_deck(self, deck_name: str):
         """Load a cached deck."""
+        base_style = "background: #27272a; border: 1px solid #424242; border-radius: 4px; padding: 12px; font-size: 13px; line-height: 1.6; max-height: 500px; overflow-y: auto; color: #f4f4f5;"
+
         if not deck_name:
-            return "❌ Please select a deck.", None
+            return f"<pre style='{base_style}'>❌ Please select a deck.</pre>"
 
         try:
             self.current_deck = self.deck_loader.load_from_cache(deck_name)
             if self.current_deck is None:
-                return f"❌ Deck '{deck_name}' not found in cache.", None
+                return f"<pre style='{base_style}'>❌ Deck '{deck_name}' not found in cache.</pre>"
 
             info = self.get_deck_info()
-            return f"✅ Loaded deck: {deck_name}\n\n{info}", deck_name
+            return info
         except Exception as e:
-            return f"❌ Error loading deck: {e}", None
+            return f"<pre style='{base_style}'>❌ Error loading deck: {e}</pre>"
+
+    def load_cached_deck_wrapper(self, deck_name: str):
+        """Wrapper to update both deck info and header."""
+        info = self.load_cached_deck(deck_name)
+        header = f"**📦 Currently Loaded:** {deck_name}" if self.current_deck else "**📦 Currently Loaded:** None"
+        return info, header
 
     def load_pasted_deck(self, deck_name: str, decklist_text: str):
         """Load deck from pasted text with progress feedback."""
+        base_style = "background: #27272a; border: 1px solid #424242; border-radius: 4px; padding: 12px; font-size: 13px; line-height: 1.6; max-height: 500px; overflow-y: auto; color: #f4f4f5;"
+
         if not deck_name or not deck_name.strip():
-            return "❌ Please enter a deck name.", None
+            return f"<pre style='{base_style}'>❌ Please enter a deck name.</pre>"
 
         if not decklist_text or not decklist_text.strip():
-            return "❌ Please paste a valid decklist.", None
+            return f"<pre style='{base_style}'>❌ Please paste a valid decklist.</pre>"
 
         try:
             # Clean deck name (remove any special characters)
@@ -61,18 +71,20 @@ class WebGUI:
             if cached_deck is not None:
                 self.current_deck = cached_deck
                 info = self.get_deck_info()
-                return f"✅ Loaded from cache: {deck_name}\n\n{info}", deck_name
+                return info
 
             # Not cached - need to fetch from Scryfall
             # Parse the decklist first to count cards
             lines = [line.strip() for line in decklist_text.split('\n') if line.strip()]
             card_count = len([l for l in lines if l and not l.startswith('#')])
 
-            initial_message = f"⏳ Loading deck: {deck_name}\n"
-            initial_message += f"📝 Found {card_count} unique cards\n"
-            initial_message += f"🌐 Fetching data from Scryfall API...\n"
+            initial_message = f"<pre style='{base_style}'>"
+            initial_message += f"⏳ <strong>Loading deck: {deck_name}</strong>\n\n"
+            initial_message += f"📝 Found {card_count} unique cards\n\n"
+            initial_message += f"🌐 Fetching data from Scryfall API...\n\n"
             initial_message += f"⚠️ This may take 30-60 seconds for uncached decks\n\n"
             initial_message += "Please wait..."
+            initial_message += "</pre>"
 
             # Save directly with user's chosen name (no temp_ prefix)
             input_file = f"inputs/{deck_name}"
@@ -80,68 +92,128 @@ class WebGUI:
                 f.write(decklist_text)
 
             # This will take time - show initial feedback
-            yield initial_message, None
+            yield initial_message
 
-            # Load and fetch from Scryfall
-            self.current_deck = self.deck_loader.load_deck_from_file(deck_name)
+            # Capture stdout to show "Found: xxx" messages
+            import sys
+            from io import StringIO
+            old_stdout = sys.stdout
+            sys.stdout = captured_output = StringIO()
+
+            try:
+                # Load and fetch from Scryfall
+                self.current_deck = self.deck_loader.load_deck_from_file(deck_name)
+
+                # Get captured output
+                output = captured_output.getvalue()
+            finally:
+                sys.stdout = old_stdout
 
             # Clean up input file after loading (deck is now cached in decks/)
             os.remove(input_file)
 
+            # Show success with captured output
             info = self.get_deck_info()
-            return f"✅ Successfully loaded and cached: {deck_name}\n\n{info}", deck_name
+
+            # Prepend success message to the HTML
+            success_html = info.replace("<pre style=",
+                f"<pre style='{base_style}'>✅ <strong>Successfully loaded and cached: {deck_name}</strong>\n\n" +
+                ("=" * 60 + "\nFetching Progress:\n\n" + output + "=" * 60 + "\n\n" if output else "") +
+                "<pre style=")
+
+            # If no output, just prepend success
+            if not output:
+                success_html = info.replace(f"<pre style='{base_style}'>",
+                    f"<pre style='{base_style}'>✅ <strong>Successfully loaded and cached: {deck_name}</strong>\n\n")
+
+            yield success_html
 
         except Exception as e:
             import traceback
-            return f"❌ Error loading deck: {e}\n\n{traceback.format_exc()}", None
+            error_msg = f"<pre style='{base_style}'>❌ <strong>Error loading deck:</strong> {e}\n\n"
+            error_msg += traceback.format_exc()
+            error_msg += "</pre>"
+            yield error_msg
+
+    def load_pasted_deck_wrapper(self, deck_name: str, decklist_text: str):
+        """Wrapper to update both deck info and header."""
+        for info in self.load_pasted_deck(deck_name, decklist_text):
+            header = f"**📦 Currently Loaded:** {deck_name}" if self.current_deck else "**📦 Currently Loaded:** None"
+            yield info, header
 
     def get_deck_info(self) -> str:
-        """Get formatted deck information."""
-        if not self.current_deck:
-            return "No deck loaded."
+        """Get formatted deck information as HTML with clickable links."""
+        base_style = "background: #27272a; border: 1px solid #424242; border-radius: 4px; padding: 12px; font-size: 13px; line-height: 1.6; max-height: 500px; overflow-y: auto; color: #f4f4f5;"
 
-        info = f"=== Deck: {self.current_deck.name} ===\n\n"
-        info += f"Total cards: {len(self.current_deck)}\n"
-        info += f"Unique cards: {len(self.current_deck.cards)}\n\n"
+        if not self.current_deck:
+            return f"<pre style='{base_style}'>No deck loaded.</pre>"
+
+        html = f"<pre style='{base_style}'>"
+        html += f"<strong>=== Deck: {self.current_deck.name} ===</strong>\n\n"
+        html += f"Total cards: {len(self.current_deck)}\n"
+        html += f"Unique cards: {len(self.current_deck.cards)}\n\n"
 
         lands = self.current_deck.get_lands()
-        info += f"Lands: {sum(card.qty for card in lands)}\n"
+        html += f"Lands: {sum(card.qty for card in lands)}\n"
 
         mana_sources = self.current_deck.get_mana_sources()
-        info += f"Total mana sources: {sum(card.qty for card in mana_sources)}\n\n"
+        html += f"Total mana sources: {sum(card.qty for card in mana_sources)}\n\n"
 
-        info += "=== Card Type Breakdown ===\n"
-        type_counts = {
-            "Basic/Untapped Lands": 0,
-            "Tapped Lands": 0,
-            "Mana Rocks": 0,
-            "Mana Creatures": 0,
-            "Ramp Spells": 0,
-            "Card Draw": 0,
-            "Other": 0
+        html += "<strong>=== Card Type Breakdown ===</strong>\n\n"
+
+        # Group cards by type
+        type_groups = {
+            "Basic/Untapped Lands": [],
+            "Conditional Lands": [],
+            "Tapped Lands": [],
+            "Mana Rocks": [],
+            "Mana Creatures": [],
+            "Ramp Spells": [],
+            "Card Draw": [],
+            "Multi-Purpose (Ramp+Draw/etc)": [],
+            "Other": []
         }
 
         for card in self.current_deck.cards:
             if isinstance(card, BasicLand):
-                type_counts["Basic/Untapped Lands"] += card.qty
+                type_groups["Basic/Untapped Lands"].append(card)
+            elif isinstance(card, ConditionalLand):
+                type_groups["Conditional Lands"].append(card)
             elif isinstance(card, TappedLand):
-                type_counts["Tapped Lands"] += card.qty
+                type_groups["Tapped Lands"].append(card)
             elif isinstance(card, ManaRock):
-                type_counts["Mana Rocks"] += card.qty
+                type_groups["Mana Rocks"].append(card)
             elif isinstance(card, ManaCreature):
-                type_counts["Mana Creatures"] += card.qty
+                type_groups["Mana Creatures"].append(card)
+            elif isinstance(card, MultiPurposeSpell):
+                type_groups["Multi-Purpose (Ramp+Draw/etc)"].append(card)
             elif isinstance(card, RampSpell):
-                type_counts["Ramp Spells"] += card.qty
+                type_groups["Ramp Spells"].append(card)
             elif isinstance(card, CardDrawSpell):
-                type_counts["Card Draw"] += card.qty
+                type_groups["Card Draw"].append(card)
             else:
-                type_counts["Other"] += card.qty
+                type_groups["Other"].append(card)
 
-        for card_type, count in type_counts.items():
-            if count > 0:
-                info += f"  {card_type}: {count}\n"
+        # Display each category with card list
+        for category, cards in type_groups.items():
+            if cards:
+                total = sum(card.qty for card in cards)
+                html += f"<strong>{category}: {total}</strong>\n"
+                for card in sorted(cards, key=lambda c: c.name):
+                    # Create clickable link
+                    if hasattr(card, 'scryfall_uri') and card.scryfall_uri:
+                        html += f"  {card.qty}x <a href='{card.scryfall_uri}' target='_blank' style='color: #2563eb; text-decoration: none;'>{card.name}</a>\n"
+                    else:
+                        # Fallback: Create Scryfall search URL
+                        search_name = card.name.replace(" ", "+").replace(",", "%2C").replace("//", "%2F%2F")
+                        search_url = f"https://scryfall.com/search?q=!%22{search_name}%22"
+                        html += f"  {card.qty}x <a href='{search_url}' target='_blank' style='color: #2563eb; text-decoration: none;'>{card.name}</a>\n"
 
-        return info
+                html += "\n"
+
+        html += "</pre>"
+        return html
+
 
     def filter_deck_by_card_types(self, include_basic_lands, include_tapped_lands,
                                    include_mana_rocks, include_mana_creatures,
@@ -150,7 +222,6 @@ class WebGUI:
         if not self.current_deck:
             return None
 
-        from copy import deepcopy
         filtered_deck = Deck(name=self.current_deck.name, output_dir=self.output_dir)
 
         for card in self.current_deck.cards:
@@ -158,6 +229,8 @@ class WebGUI:
 
             if isinstance(card, BasicLand) and include_basic_lands:
                 include = True
+            elif isinstance(card, ConditionalLand) and include_basic_lands:
+                include = True  # Conditional lands treated as basic lands for filtering
             elif isinstance(card, TappedLand) and include_tapped_lands:
                 include = True
             elif isinstance(card, ManaRock) and include_mana_rocks:
@@ -168,7 +241,7 @@ class WebGUI:
                 include = True
             elif isinstance(card, CardDrawSpell) and include_card_draw:
                 include = True
-            elif not isinstance(card, (BasicLand, TappedLand, ManaRock, ManaCreature, RampSpell, CardDrawSpell)):
+            elif not isinstance(card, (BasicLand, ConditionalLand, TappedLand, ManaRock, ManaCreature, RampSpell, CardDrawSpell)):
                 include = True  # Always include other cards
 
             if include:
@@ -227,13 +300,14 @@ class WebGUI:
 
             output_file = os.path.join(self.output_dir, f"{self.current_deck.name}_mana-curve.png")
             fig.savefig(output_file, dpi=300, bbox_inches='tight')
+            plt.close(fig)  # Close the figure to free memory
 
             status_msg = f"✅ Simulation complete! Ran {num_sims:,} games.\n💾 Saved to: {output_file}\n\n{filter_info}"
-            return status_msg, fig, stats, filter_info, output_file
+            return status_msg, stats, filter_info, output_file
 
         except Exception as e:
             import traceback
-            return f"❌ Simulation error: {e}\n{traceback.format_exc()}", None, None, None, None
+            return f"❌ Simulation error: {e}\n{traceback.format_exc()}", None, None, None
 
     def get_filter_info(self, include_basic_lands, include_tapped_lands,
                        include_mana_rocks, include_mana_creatures,
@@ -402,21 +476,44 @@ class WebGUI:
             stats += f"{turn:4d} | {avg:4.2f} | {med:4.1f} | {std:6.3f} | {min_val:3d} | {max_val:3d} | {qs[0]:4.1f} | {qs[2]:4.1f}\n"
 
         stats += "\n=== Probability Analysis ===\n\n"
+        stats += "This shows: \"What % of games will I have X+ mana on turn Y?\"\n"
+        stats += "Example: \"Turn 3: 5+ mana: 87.3%\" = 87.3% of games you'll have 5 or more mana on turn 3\n\n"
+
         for turn in [3, 5, 7]:
             if turn in results:
                 vals = results[turn]
                 stats += f"Turn {turn}:\n"
-                stats += f"  {turn}+ mana: {sum(1 for v in vals if v >= turn) / len(vals) * 100:.1f}%\n"
-                stats += f"  {turn-1}+ mana: {sum(1 for v in vals if v >= turn-1) / len(vals) * 100:.1f}%\n"
-                stats += f"  {turn+1}+ mana: {sum(1 for v in vals if v >= turn+1) / len(vals) * 100:.1f}%\n\n"
+                stats += f"  {turn}+ mana: {sum(1 for v in vals if v >= turn) / len(vals) * 100:.1f}% (at least {turn} mana)\n"
+                stats += f"  {turn-1}+ mana: {sum(1 for v in vals if v >= turn-1) / len(vals) * 100:.1f}% (at least {turn-1} mana)\n"
+                stats += f"  {turn+1}+ mana: {sum(1 for v in vals if v >= turn+1) / len(vals) * 100:.1f}% (at least {turn+1} mana)\n\n"
 
         return stats
 
     def create_interface(self):
         """Create Gradio interface - Fixed for Gradio 6.0"""
+        # Add custom CSS for header
+        custom_css = """
+        .header-deck-info {
+            text-align: center;
+            padding: 10px 15px;
+            border-radius: 5px;
+            margin-bottom: 10px;
+            font-size: 15px;
+            font-weight: 600;
+            border: 1px solid #ddd;
+        }
+        """
+
         # Removed theme parameter - moved to launch()
-        with gr.Blocks(title="MTG Mana Curve Simulator") as app:
-            gr.Markdown("# 🃏 MTG Mana Curve Simulator")
+        with gr.Blocks(title="MTG Mana Curve Simulator", css=custom_css) as app:
+            with gr.Row():
+                with gr.Column(scale=3):
+                    gr.Markdown("# 🃏 MTG Mana Curve Simulator")
+                with gr.Column(scale=1):
+                    current_deck_header = gr.Markdown(
+                        value="**📦 Currently Loaded:** None",
+                        elem_classes="header-deck-info"
+                    )
 
             with gr.Tabs():
                 with gr.Tab("📥 Load Deck"):
@@ -428,23 +525,20 @@ class WebGUI:
 
                             gr.Markdown("### Or Paste Decklist")
                             deck_name_input = gr.Textbox(label="Deck Name", placeholder="my_deck", value="my_deck")
-                            decklist_input = gr.Textbox(label="Decklist (Moxfield format: qty cardname)", placeholder="1 Sol Ring\n18 Forest\n1 Cultivate\n...", lines=10)
+                            decklist_input = gr.Textbox(
+                                label="Decklist (Moxfield format: qty cardname)",
+                                placeholder="1 Sol Ring\n18 Forest\n1 Cultivate\n...",
+                                lines=6
+                            )
                             load_pasted_btn = gr.Button("Load & Cache Deck", variant="primary")
 
                         with gr.Column():
-                            deck_info_output = gr.Textbox(label="Deck Information", lines=20, interactive=False)
-
-                    current_deck_display = gr.Textbox(label="Currently Loaded Deck", value="None", interactive=False)
+                            gr.Markdown("### Deck Information")
+                            deck_info_output = gr.HTML(
+                                value="<pre style='background: #27272a; border: 1px solid #424242; border-radius: 4px; padding: 12px; font-size: 13px; line-height: 1.6; max-height: 500px; overflow-y: auto; color: #f4f4f5;'>No deck loaded.</pre>"
+                            )
 
                 with gr.Tab("🎲 Run Simulation"):
-                    # Show currently loaded deck at top
-                    current_deck_sim = gr.Textbox(
-                        label="📦 Currently Loaded Deck",
-                        value="None - Please load a deck first",
-                        interactive=False,
-                        lines=1
-                    )
-
                     with gr.Row():
                         with gr.Column():
                             gr.Markdown("### Simulation Parameters")
@@ -478,37 +572,148 @@ class WebGUI:
                             run_sim_btn = gr.Button("🎲 Run Simulation", variant="primary", size="lg")
 
                         with gr.Column():
+                            gr.Markdown("### Simulation Output")
                             sim_status = gr.Textbox(label="Status", lines=3, interactive=False)
                             filter_info = gr.Textbox(label="Filter Info", lines=3, interactive=False)
-                            graph_output = gr.Plot(label="Mana Curve (Interactive)", show_label=True)
 
-                            gr.Markdown("### 📥 High-Resolution Export")
-                            gr.Markdown("*Click image below to open in fullscreen*")
-                            graph_image = gr.Image(label="High-Res Graph (Click to Enlarge)", show_label=True, type="filepath")
+                            gr.Markdown("### 📊 Mana Curve Graph")
+                            graph_image = gr.Image(
+                                label="",
+                                show_label=True,
+                                type="filepath",
+                                interactive=False
+                            )
 
                     stats_output = gr.Textbox(label="Detailed Statistics", lines=20, interactive=False)
 
+                with gr.Tab("📖 How It Works"):
+                    gr.Markdown("""
+# How the Simulator Works
+
+## What We Track
+
+The simulator tracks your **maximum mana production capacity** each turn - the total mana you CAN produce, not what's left after spending.
+
+### Example Turn Sequence
+
+**Turn 1:** Play Forest, cast Sol Ring (costs 1)
+- **Result: 3 mana production** (1 land + Sol Ring producing 2)
+- Sol Ring has no summoning sickness (it's an artifact!)
+
+**Turn 2:** Play Forest
+- **Result: 5 mana** (2 lands + Sol Ring)
+
+**Turn 3:** Play Forest  
+- **Result: 7 mana** (3 lands + Sol Ring)
+
+**Turn 4:** Play Forest, cast Cultivate (costs 3), fetch 2 lands
+- **Result: 8 mana** (4 old lands + Sol Ring + 2 fetched lands can tap immediately)
+
+---
+
+## Turn Structure
+
+Each simulated turn follows this sequence:
+
+1. **Untap Phase** - All permanents untap and can produce mana
+2. **Draw Phase** - Draw one card
+3. **Play Land** - Play one land per turn (prioritizes untapped over tapped lands)
+4. **Cast Acceleration** - Intelligent AI makes optimal plays:
+   - **Ramp spells first** (Cultivate, Nature's Lore - fetch lands from library)
+   - **Cheap mana rocks** (Sol Ring, Arcane Signet - CMC ≤ 2)
+   - **Mana creatures** (Llanowar Elves, Birds of Paradise - CMC ≤ 2)
+   - **Expensive rocks** (Thran Dynamo - if nothing else to cast)
+5. **Record Mana** - Count total mana production from all permanents
+
+---
+
+## Card Type Mechanics
+
+### ✅ Lands
+- **Basic lands** - Always enter untapped, produce 1 mana immediately
+- **Tapped lands** - Enter tapped, can produce mana starting next turn
+- **Conditional lands** (Sunken Hollow, Choked Estuary) - Check if you control required land types, enter untapped if condition met
+
+### ✅ Mana Rocks
+- **No summoning sickness** - Artifacts can tap the turn they enter!
+- **Cost is paid** from available mana (Sol Ring costs 1, produces 2)
+- Examples: Sol Ring, Arcane Signet, Signets, Talismans
+
+### ✅ Mana Creatures  
+- **Have summoning sickness** (unless they have haste)
+- Can't tap the turn they enter
+- Example: Llanowar Elves costs 1, produces 1 starting next turn
+
+### ✅ Ramp Spells
+- **Fetch lands** from library to battlefield and/or hand
+- Examples:
+  - Cultivate: Fetch 1 land to battlefield + 1 to hand
+  - Nature's Lore: Fetch 1 land to battlefield (enters untapped!)
+  - Skyshroud Claim: Fetch 2 Forests to battlefield
+
+### ✅ Multi-Purpose Spells
+- Cards with multiple effects (Kamahl's Druidic Vow, Growth Spiral)
+- Detected and classified but simulation focuses on mana production
+
+---
+
+## What We DON'T Simulate
+
+### ❌ Card Draw
+Cards like Rhystic Study are detected but not simulated - would require complex opponent modeling
+
+### ❌ Planeswalkers
+Too complex: loyalty abilities, survival, multiple activations, opponent interaction
+
+### ❌ Color Requirements
+Assumes you can always pay colored mana costs (doesn't track color fixing)
+
+### ❌ Opponent Interaction
+No removal, counterspells, combat, or opponent-dependent effects
+
+---
+
+## Why This Approach?
+
+This gives you **realistic mana curves for goldfishing** (playing without interaction).
+
+**Perfect for:**
+- Testing if your deck can cast key spells on curve
+- Comparing different mana base configurations  
+- Analyzing ramp package effectiveness
+- Understanding variance in your draws
+- Identifying mana bottlenecks
+
+**The simulation answers:** *"What's my maximum mana production capacity on turn X?"*
+
+This is exactly what you need for deck analysis and optimization!
+
+---
+
+## Key Differences from Simple Land Counters
+
+✅ Pays mana costs for artifacts and creatures  
+✅ Casts ramp spells that fetch lands  
+✅ Respects summoning sickness on creatures  
+✅ Tracks mana production from all sources  
+✅ Makes intelligent casting decisions
+
+Unlike tools that just count lands in opening hand, this actually **simulates gameplay** with proper MTG rules!
+                    """)
+
             load_cached_btn.click(
-                fn=self.load_cached_deck,
+                fn=self.load_cached_deck_wrapper,
                 inputs=[cached_dropdown],
-                outputs=[deck_info_output, current_deck_display]
-            ).then(
-                fn=lambda x: x,  # Copy the deck name to simulation tab
-                inputs=[current_deck_display],
-                outputs=[current_deck_sim]
+                outputs=[deck_info_output, current_deck_header]
             )
 
             load_pasted_btn.click(
-                fn=self.load_pasted_deck,
+                fn=self.load_pasted_deck_wrapper,
                 inputs=[deck_name_input, decklist_input],
-                outputs=[deck_info_output, current_deck_display]
+                outputs=[deck_info_output, current_deck_header]
             ).then(
                 fn=lambda: gr.Dropdown(choices=self.get_cached_decks()),
                 outputs=[cached_dropdown]
-            ).then(
-                fn=lambda x: x,  # Copy the deck name to simulation tab
-                inputs=[current_deck_display],
-                outputs=[current_deck_sim]
             )
             run_sim_btn.click(
                 fn=self.run_simulation_with_progress,
@@ -519,37 +724,29 @@ class WebGUI:
                     include_mana_creatures, include_ramp_spells, include_card_draw,
                     graph_type_radio
                 ],
-                outputs=[sim_status, graph_output, stats_output, filter_info, graph_image]
+                outputs=[sim_status, stats_output, filter_info, graph_image]
             )
 
         return app
 
     def launch(self):
-        """Launch the web interface - Auto-finds free port"""
+        """Launch the web interface on port 7860"""
         import os
 
         interface = self.create_interface()
 
         # Get configuration from environment variables (for Docker)
         server_name = os.environ.get('GRADIO_SERVER_NAME', '127.0.0.1')
-        base_port = int(os.environ.get('GRADIO_SERVER_PORT', '7860'))
+        port = int(os.environ.get('GRADIO_SERVER_PORT', '7860'))
 
-        # Try ports starting from base_port
-        for port in range(base_port, base_port + 10):
-            try:
-                print(f"🚀 Starting MTG Mana Curve Simulator on port {port}...")
-                print(f"📍 Server: {server_name}:{port}")
-                if server_name == "0.0.0.0":
-                    print("📍 Access from: http://YOUR_DOMAIN:{port}")
-                else:
-                    print(f"📍 Open browser to: http://{server_name}:{port}")
-                interface.launch(share=False, server_name=server_name, server_port=port)
-                break
-            except OSError:
-                if port == base_port + 9:
-                    print(f"❌ Could not find free port ({base_port}-{base_port + 9})")
-                    raise
-                continue
+        print(f"🚀 Starting MTG Mana Curve Simulator on port {port}...")
+        print(f"📍 Server: {server_name}:{port}")
+        if server_name == "0.0.0.0":
+            print(f"📍 Access from: http://YOUR_DOMAIN:{port}")
+        else:
+            print(f"📍 Open browser to: http://{server_name}:{port}")
+
+        interface.launch(share=False, server_name=server_name, server_port=port)
 
 
 if __name__ == "__main__":

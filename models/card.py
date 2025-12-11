@@ -14,7 +14,8 @@ class Card(ABC):
         colors: List[str],
         type_line: str,
         oracle_text: str,
-        qty: int = 1
+        qty: int = 1,
+        scryfall_uri: str = ""
     ):
         self.name = name
         self.mana_cost = mana_cost
@@ -23,6 +24,7 @@ class Card(ABC):
         self.type_line = type_line
         self.oracle_text = oracle_text
         self.qty = qty
+        self.scryfall_uri = scryfall_uri
 
     @abstractmethod
     def produces_mana(self, turn: int) -> int:
@@ -66,7 +68,8 @@ class Card(ABC):
             "type": self.type_line,
             "oracle_text": self.oracle_text,
             "qty": self.qty,
-            "card_class": self.__class__.__name__
+            "card_class": self.__class__.__name__,
+            "scryfall_uri": self.scryfall_uri
         }
 
     @classmethod
@@ -109,6 +112,60 @@ class TappedLand(Land):
 
     def enters_tapped(self) -> bool:
         return True
+
+
+class ConditionalLand(Land):
+    """Lands that enter tapped unless certain conditions are met.
+
+    Examples:
+    - Sunken Hollow: enters tapped unless you control Island or Swamp
+    - Choked Estuary: enters tapped unless you control Island or Swamp
+    - Pathway lands: always untapped but choose which color
+    """
+
+    def __init__(self, *args, required_types: List[str] = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        # List of land types required (e.g., ["Island", "Swamp"])
+        self.required_types = required_types or []
+        # Store whether this land entered untapped (set by GameState.play_land)
+        self._enters_untapped_this_time = False
+
+    def produces_mana(self, turn: int) -> int:
+        return 1
+
+    def enters_tapped(self) -> bool:
+        """Check if this land enters tapped.
+
+        Uses the stored state from when it was played.
+        If not yet played, defaults to True (tapped).
+        """
+        return not getattr(self, '_enters_untapped_this_time', False)
+
+    def check_enters_untapped(self, battlefield_lands: List['Card']) -> bool:
+        """Check if this land enters untapped based on battlefield state.
+
+        Args:
+            battlefield_lands: List of lands currently on battlefield
+
+        Returns:
+            True if enters untapped, False if enters tapped
+        """
+        if not self.required_types:
+            return True  # No conditions, enters untapped
+
+        # Check if we control any of the required land types
+        for land in battlefield_lands:
+            # Check type_line for the required types
+            for required_type in self.required_types:
+                if required_type.lower() in land.type_line.lower():
+                    return True  # Found required type, enters untapped
+
+        return False  # Didn't find required type, enters tapped
+
+    def to_dict(self) -> Dict[str, Any]:
+        data = super().to_dict()
+        data["required_types"] = self.required_types
+        return data
 
 
 class ManaRock(Card):
@@ -193,6 +250,38 @@ class CardDrawSpell(Card):
 
     def to_dict(self) -> Dict[str, Any]:
         data = super().to_dict()
+        data["cards_drawn"] = self.cards_drawn
+        return data
+
+
+class MultiPurposeSpell(Card):
+    """Spell with multiple effects (ramp + draw, or other combinations).
+
+    Examples:
+    - Kamahl's Druidic Vow: Ramp X lands + creatures/planeswalkers
+    - Harmonize + Growth Spiral: Draw + ramp
+    - Uro, Titan of Nature's Wrath: Draw + ramp + life
+    """
+
+    def __init__(self, *args, has_ramp: bool = False, has_draw: bool = False,
+                 lands_to_battlefield: int = 0, cards_drawn: int = 0, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.has_ramp = has_ramp
+        self.has_draw = has_draw
+        self.lands_to_battlefield = lands_to_battlefield
+        self.cards_drawn = cards_drawn
+
+    def produces_mana(self, turn: int) -> int:
+        return 0
+
+    def enters_tapped(self) -> bool:
+        return False
+
+    def to_dict(self) -> Dict[str, Any]:
+        data = super().to_dict()
+        data["has_ramp"] = self.has_ramp
+        data["has_draw"] = self.has_draw
+        data["lands_to_battlefield"] = self.lands_to_battlefield
         data["cards_drawn"] = self.cards_drawn
         return data
 

@@ -33,12 +33,24 @@ class GameState:
                 self.hand.append(card)
 
     def play_land(self, land: Card) -> bool:
-        """Play a land from hand to battlefield."""
+        """Play a land from hand to battlefield.
+
+        For conditional lands, checks the battlefield state before entering.
+        """
         if self.lands_played_this_turn >= self.max_lands_per_turn:
             return False
 
         if land in self.hand and land.is_land():
             self.hand.remove(land)
+
+            # For conditional lands, check if they enter untapped
+            from .card import ConditionalLand
+            if isinstance(land, ConditionalLand):
+                # Get current lands on battlefield (before adding this one)
+                battlefield_lands = [card for card in self.battlefield if card.is_land()]
+                # Check condition and store the result
+                land._enters_untapped_this_time = land.check_enters_untapped(battlefield_lands)
+
             self.battlefield.append(land)
             self.entered_this_turn.add(land)
             self.lands_played_this_turn += 1
