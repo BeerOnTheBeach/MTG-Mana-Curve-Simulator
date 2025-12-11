@@ -29,6 +29,31 @@ class WebGUI:
             return sorted([f[:-5] for f in os.listdir("decks") if f.endswith(".json")])
         return []
 
+    def delete_deck(self, deck_name: str):
+        """Delete a cached deck."""
+        base_style = "background: #27272a; border: 1px solid #424242; border-radius: 4px; padding: 12px; font-size: 13px; line-height: 1.6; max-height: 500px; overflow-y: auto; color: #f4f4f5;"
+
+        if not deck_name:
+            return f"<pre style='{base_style}'>❌ Please select a deck to delete.</pre>", "**📦 Currently Loaded:** None", gr.Dropdown(choices=self.get_cached_decks())
+
+        try:
+            deck_path = os.path.join("decks", f"{deck_name}.json")
+            if not os.path.exists(deck_path):
+                return f"<pre style='{base_style}'>❌ Deck '{deck_name}' not found.</pre>", "**📦 Currently Loaded:** None", gr.Dropdown(choices=self.get_cached_decks())
+
+            os.remove(deck_path)
+
+            # Clear current deck if it was the one deleted
+            header = "**📦 Currently Loaded:** None"
+            if self.current_deck and self.current_deck.name == deck_name:
+                self.current_deck = None
+            else:
+                header = f"**📦 Currently Loaded:** {self.current_deck.name}" if self.current_deck else "**📦 Currently Loaded:** None"
+
+            return f"<pre style='{base_style}'>✅ Successfully deleted deck: {deck_name}</pre>", header, gr.Dropdown(choices=self.get_cached_decks())
+        except Exception as e:
+            return f"<pre style='{base_style}'>❌ Error deleting deck: {e}</pre>", "**📦 Currently Loaded:** None", gr.Dropdown(choices=self.get_cached_decks())
+
     def load_cached_deck(self, deck_name: str):
         """Load a cached deck."""
         base_style = "background: #27272a; border: 1px solid #424242; border-radius: 4px; padding: 12px; font-size: 13px; line-height: 1.6; max-height: 500px; overflow-y: auto; color: #f4f4f5;"
@@ -74,9 +99,9 @@ class WebGUI:
                 return info
 
             # Not cached - need to fetch from Scryfall
-            # Parse the decklist first to count cards
-            lines = [line.strip() for line in decklist_text.split('\n') if line.strip()]
-            card_count = len([l for l in lines if l and not l.startswith('#')])
+            # Parse the decklist directly from string
+            cards_list = self.deck_loader.parse_decklist_string(decklist_text)
+            card_count = len(cards_list)
 
             initial_message = f"<pre style='{base_style}'>"
             initial_message += f"⏳ <strong>Loading deck: {deck_name}</strong>\n\n"
@@ -85,11 +110,6 @@ class WebGUI:
             initial_message += f"⚠️ This may take 30-60 seconds for uncached decks\n\n"
             initial_message += "Please wait..."
             initial_message += "</pre>"
-
-            # Save directly with user's chosen name (no temp_ prefix)
-            input_file = f"inputs/{deck_name}"
-            with open(input_file, "w", encoding="utf-8") as f:
-                f.write(decklist_text)
 
             # This will take time - show initial feedback
             yield initial_message
@@ -101,16 +121,14 @@ class WebGUI:
             sys.stdout = captured_output = StringIO()
 
             try:
-                # Load and fetch from Scryfall
-                self.current_deck = self.deck_loader.load_deck_from_file(deck_name)
+                # Load and fetch from Scryfall directly from parsed cards
+                self.current_deck = self.deck_loader.load_or_fetch_deck(deck_name, cards_list)
 
                 # Get captured output
                 output = captured_output.getvalue()
             finally:
                 sys.stdout = old_stdout
 
-            # Clean up input file after loading (deck is now cached in decks/)
-            os.remove(input_file)
 
             # Show success with captured output
             info = self.get_deck_info()
@@ -521,7 +539,9 @@ class WebGUI:
                         with gr.Column():
                             gr.Markdown("### Load from Cache")
                             cached_dropdown = gr.Dropdown(choices=self.get_cached_decks(), label="Select Cached Deck", interactive=True)
-                            load_cached_btn = gr.Button("Load Selected Deck", variant="primary")
+                            with gr.Row():
+                                load_cached_btn = gr.Button("Load Selected Deck", variant="primary")
+                                delete_deck_btn = gr.Button("🗑️ Delete", variant="stop")
 
                             gr.Markdown("### Or Paste Decklist")
                             deck_name_input = gr.Textbox(label="Deck Name", placeholder="my_deck", value="my_deck")
@@ -705,6 +725,12 @@ Unlike tools that just count lands in opening hand, this actually **simulates ga
                 fn=self.load_cached_deck_wrapper,
                 inputs=[cached_dropdown],
                 outputs=[deck_info_output, current_deck_header]
+            )
+
+            delete_deck_btn.click(
+                fn=self.delete_deck,
+                inputs=[cached_dropdown],
+                outputs=[deck_info_output, current_deck_header, cached_dropdown]
             )
 
             load_pasted_btn.click(

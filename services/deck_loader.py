@@ -44,6 +44,34 @@ class DeckLoader:
                 cards.append({"name": name, "qty": qty})
         return cards
 
+    def parse_decklist_string(self, decklist_text: str) -> List[Dict[str, Any]]:
+        """Parse a decklist from a string.
+
+        Args:
+            decklist_text: Decklist as string (format: "qty cardname" per line)
+
+        Returns:
+            List of dictionaries with 'name' and 'qty' keys
+        """
+        cards = []
+        for line in decklist_text.split('\n'):
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+
+            parts = line.split(" ", 1)
+            if len(parts) != 2:
+                continue
+
+            try:
+                qty = int(parts[0])
+                name = parts[1].strip()
+            except ValueError:
+                continue
+
+            cards.append({"name": name, "qty": qty})
+        return cards
+
     def fetch_card_data(self, name: str) -> Optional[Dict[str, Any]]:
         """Fetch card data from Scryfall API.
 
