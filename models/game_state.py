@@ -102,6 +102,10 @@ class GameState:
                 if lands_found < ramp_spell.lands_to_battlefield:
                     self.battlefield.append(card)
                     self.entered_this_turn.add(card)
+
+                    # Mark if this land should enter tapped
+                    if ramp_spell.lands_enter_tapped:
+                        card._temporary_enters_tapped = True
                 else:
                     self.hand.append(card)
 

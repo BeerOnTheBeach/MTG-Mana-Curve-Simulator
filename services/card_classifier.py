@@ -104,7 +104,7 @@ class CardClassifier:
         is_draw = cls._is_card_draw(oracle_text)
 
         if is_ramp and is_draw:
-            lands_to_battlefield, lands_to_hand = cls._extract_ramp_details(oracle_text)
+            lands_to_battlefield, lands_to_hand, lands_enter_tapped = cls._extract_ramp_details(oracle_text)
             cards_drawn = cls._extract_cards_drawn(oracle_text)
             return MultiPurposeSpell(
                 name=name,
@@ -123,7 +123,7 @@ class CardClassifier:
 
         # Check if it's a ramp spell (only ramp)
         if is_ramp:
-            lands_to_battlefield, lands_to_hand = cls._extract_ramp_details(oracle_text)
+            lands_to_battlefield, lands_to_hand, lands_enter_tapped = cls._extract_ramp_details(oracle_text)
             return RampSpell(
                 name=name,
                 mana_cost=mana_cost,
@@ -134,6 +134,7 @@ class CardClassifier:
                 qty=qty,
                 lands_to_battlefield=lands_to_battlefield,
                 lands_to_hand=lands_to_hand,
+                lands_enter_tapped=lands_enter_tapped,
                 scryfall_uri=scryfall_uri
             )
 
@@ -275,17 +276,30 @@ class CardClassifier:
                    for keyword in cls.RAMP_KEYWORDS)
 
     @classmethod
-    def _extract_ramp_details(cls, oracle_text: str) -> tuple[int, int]:
-        """Extract how many lands go to battlefield vs hand.
+    def _extract_ramp_details(cls, oracle_text: str) -> tuple[int, int, bool]:
+        """Extract how many lands go to battlefield vs hand, and if they enter tapped.
 
         Returns:
-            (lands_to_battlefield, lands_to_hand)
+            (lands_to_battlefield, lands_to_hand, lands_enter_tapped)
         """
         lands_to_battlefield = 0
         lands_to_hand = 0
+        lands_enter_tapped = True  # Default: most ramp puts lands in tapped
+
+        # Check for untapped keywords
+        if "untapped" in oracle_text or "onto the battlefield. it" in oracle_text:
+            lands_enter_tapped = False
 
         # Common patterns
         if "put" in oracle_text and "onto the battlefield" in oracle_text:
+            # Check if explicitly tapped
+            if "onto the battlefield tapped" in oracle_text:
+                lands_enter_tapped = True
+            elif "untapped" not in oracle_text and "onto the battlefield. it" not in oracle_text:
+                # If it says "onto the battlefield" without tapped/untapped, assume untapped
+                # (Unless Cultivate-style which we check below)
+                lands_enter_tapped = False
+
             # Try to extract number
             match = re.search(r"up to (\w+) .*land.*onto the battlefield", oracle_text)
             if match:
@@ -302,13 +316,14 @@ class CardClassifier:
             else:
                 lands_to_hand = 1
 
-        # Cultivate/Kodama's Reach pattern (one to battlefield, one to hand)
+        # Cultivate/Kodama's Reach pattern (one to battlefield TAPPED, one to hand)
         if "search your library for up to two basic land" in oracle_text:
-            if "put one onto the battlefield" in oracle_text:
+            if "put one onto the battlefield tapped" in oracle_text:
                 lands_to_battlefield = 1
                 lands_to_hand = 1
+                lands_enter_tapped = True
 
-        return lands_to_battlefield, lands_to_hand
+        return lands_to_battlefield, lands_to_hand, lands_enter_tapped
 
     @classmethod
     def _is_card_draw(cls, oracle_text: str) -> bool:

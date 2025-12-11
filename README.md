@@ -21,7 +21,8 @@ The simulator tracks your **maximum mana production capacity** each turn - the t
 - Turn 1: Forest, cast Sol Ring → **3 mana** (1 land + Sol Ring taps immediately - no summoning sickness!)
 - Turn 2: Forest → **5 mana** (2 lands + Sol Ring)
 - Turn 3: Forest → **7 mana** (3 lands + Sol Ring)
-- Turn 4: Forest, cast Cultivate (costs 3), fetch 2 lands → **8 mana** (4 untapped lands + Sol Ring + 2 fetched lands enter tapped)
+- Turn 4: Forest, cast Cultivate (costs 3), fetch 2 lands → **6 mana** (4 old lands + Sol Ring + 1 tapped fetched land)
+- Turn 5: Play land from hand → **8 mana** (5 untapped lands + Sol Ring + 1 previously tapped land)
 
 The curve shows your **spending power** each turn, even if you use some mana to cast rocks or ramp.
 
@@ -195,7 +196,10 @@ Configure in `docker-compose.yml`:
 
 ✅ **Detected But Not Simulated:**
 - Card draw spells (Rhystic Study, Harmonize, etc.)
-- Planeswalkers (too complex for simulation)
+- **Planeswalkers** (detected and classified but too complex for mana simulation)
+  - Even planeswalkers that ramp (like Wrenn and Seven, Nissa) aren't simulated
+  - Reason: Loyalty abilities, survival, multiple options make them unpredictable
+  - They're shown in deck breakdown as "Card Draw" or "Other" categories
 
 ### Examples of Cards We Handle:
 
@@ -218,10 +222,10 @@ Configure in `docker-compose.yml`:
 - Any creature with "{T}: Add [mana]"
 
 **Ramp Spells:**
-- Cultivate, Kodama's Reach (2 lands: 1 to battlefield, 1 to hand)
-- Nature's Lore, Three Visits (1 land to battlefield untapped)
-- Rampant Growth, Farseek (1 land to battlefield tapped)
-- Skyshroud Claim (2 Forests to battlefield untapped)
+- Cultivate, Kodama's Reach (2 lands: 1 to battlefield **tapped**, 1 to hand)
+- Nature's Lore, Three Visits (1 land to battlefield **untapped**)
+- Rampant Growth, Farseek (1 land to battlefield **tapped**)
+- Skyshroud Claim (2 Forests to battlefield **untapped**)
 
 **Multi-Purpose:**
 - Kamahl's Druidic Vow (ramp lands + creatures/planeswalkers)
@@ -284,9 +288,13 @@ Configure in `docker-compose.yml`:
 - Example: Llanowar Elves costs 1, produces 1 (starting next turn)
 
 ✅ **Ramp Spells:**
-- Fetch lands from library to battlefield/hand
-- Example: Cultivate costs 3, fetches 1 land to battlefield + 1 to hand
-- Fetched lands produce mana immediately (unless they enter tapped)
+- Fetch lands from library to battlefield and/or hand
+- **Tracks whether lands enter tapped or untapped**
+- Examples:
+  - Cultivate: Fetch 1 land to battlefield **tapped** + 1 to hand
+  - Nature's Lore: Fetch 1 land to battlefield **untapped**
+  - Rampant Growth: Fetch 1 land to battlefield **tapped**
+  - Three Visits: Fetch 1 land to battlefield **untapped** (same as Nature's Lore)
 
 ### What We Don't Simulate
 

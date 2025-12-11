@@ -113,16 +113,26 @@ class DeckLoader:
         if not os.path.exists(json_path):
             return None
 
-        print(f"📦 Loading cached deck: {json_path}")
-        with open(json_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        try:
+            print(f"📦 Loading cached deck: {json_path}")
+            with open(json_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
 
-        deck = Deck(deck_name)
-        for card_data in data:
-            card = CardClassifier.classify(card_data)
-            deck.add_card(card)
+            deck = Deck(deck_name)
+            for card_data in data:
+                try:
+                    card = CardClassifier.classify(card_data)
+                    deck.add_card(card)
+                except Exception as e:
+                    print(f"⚠️ Warning: Could not classify card {card_data.get('name', 'UNKNOWN')}: {e}")
+                    # Continue loading other cards
 
-        return deck
+            return deck
+        except Exception as e:
+            print(f"❌ Error loading cache {json_path}: {e}")
+            import traceback
+            traceback.print_exc()
+            return None
 
     def save_to_cache(self, deck: Deck):
         """Save a deck to JSON cache.

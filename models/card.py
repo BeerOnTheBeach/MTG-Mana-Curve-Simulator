@@ -101,7 +101,8 @@ class BasicLand(Land):
         return 1
 
     def enters_tapped(self) -> bool:
-        return False
+        # Check if temporarily marked as enters tapped (e.g., from Cultivate)
+        return getattr(self, '_temporary_enters_tapped', False)
 
 
 class TappedLand(Land):
@@ -214,11 +215,12 @@ class RampSpell(Card):
     """Spell that ramps (e.g., Cultivate, Kodama's Reach, Rampant Growth)."""
 
     def __init__(self, *args, lands_fetched: int = 1, lands_to_battlefield: int = 1,
-                 lands_to_hand: int = 0, **kwargs):
+                 lands_to_hand: int = 0, lands_enter_tapped: bool = True, **kwargs):
         super().__init__(*args, **kwargs)
         self.lands_fetched = lands_fetched
         self.lands_to_battlefield = lands_to_battlefield
         self.lands_to_hand = lands_to_hand
+        self.lands_enter_tapped = lands_enter_tapped  # Most ramp spells put lands in tapped
 
     def produces_mana(self, turn: int) -> int:
         # Ramp spells don't produce mana directly
@@ -232,6 +234,7 @@ class RampSpell(Card):
         data["lands_fetched"] = self.lands_fetched
         data["lands_to_battlefield"] = self.lands_to_battlefield
         data["lands_to_hand"] = self.lands_to_hand
+        data["lands_enter_tapped"] = self.lands_enter_tapped
         return data
 
 

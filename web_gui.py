@@ -155,9 +155,15 @@ class WebGUI:
 
     def load_pasted_deck_wrapper(self, deck_name: str, decklist_text: str):
         """Wrapper to update both deck info and header."""
-        for info in self.load_pasted_deck(deck_name, decklist_text):
-            header = f"**📦 Currently Loaded:** {deck_name}" if self.current_deck else "**📦 Currently Loaded:** None"
-            yield info, header
+        try:
+            for info in self.load_pasted_deck(deck_name, decklist_text):
+                header = f"**📦 Currently Loaded:** {deck_name}" if self.current_deck else "**📦 Currently Loaded:** None"
+                yield info, header
+        except Exception as e:
+            import traceback
+            base_style = "background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 4px; padding: 12px; font-size: 13px; line-height: 1.6; max-height: 500px; overflow-y: auto; color: #374151;"
+            error_msg = f"<pre style='{base_style}'>❌ <strong>Unexpected Error:</strong> {e}\n\n{traceback.format_exc()}</pre>"
+            yield error_msg, "**📦 Currently Loaded:** None"
 
     def get_deck_info(self) -> str:
         """Get formatted deck information as HTML with clickable links."""
@@ -664,12 +670,15 @@ Each simulated turn follows this sequence:
 - Can't tap the turn they enter
 - Example: Llanowar Elves costs 1, produces 1 starting next turn
 
-### ✅ Ramp Spells
+✅ **Ramp Spells**
 - **Fetch lands** from library to battlefield and/or hand
+- **Correctly tracks tapped vs untapped**
 - Examples:
-  - Cultivate: Fetch 1 land to battlefield + 1 to hand
-  - Nature's Lore: Fetch 1 land to battlefield (enters untapped!)
-  - Skyshroud Claim: Fetch 2 Forests to battlefield
+  - **Cultivate**: 1 land to battlefield **TAPPED** + 1 to hand
+  - **Nature's Lore**: 1 land to battlefield **UNTAPPED**
+  - **Rampant Growth**: 1 land to battlefield **TAPPED**
+  - **Three Visits**: 1 land to battlefield **UNTAPPED**
+  - **Skyshroud Claim**: 2 Forests to battlefield **UNTAPPED**
 
 ### ✅ Multi-Purpose Spells
 - Cards with multiple effects (Kamahl's Druidic Vow, Growth Spiral)
@@ -683,7 +692,14 @@ Each simulated turn follows this sequence:
 Cards like Rhystic Study are detected but not simulated - would require complex opponent modeling
 
 ### ❌ Planeswalkers
-Too complex: loyalty abilities, survival, multiple activations, opponent interaction
+
+**Not simulated** - Even mana-producing planeswalkers (Wrenn and Seven, Nissa, Garruk) are too complex:
+- Loyalty abilities require choices
+- Can be attacked/removed  
+- Multiple activations per game
+- Value varies based on board state
+
+They're **detected and shown** in deck breakdown but don't affect mana production calculations.
 
 ### ❌ Color Requirements
 Assumes you can always pay colored mana costs (doesn't track color fixing)
